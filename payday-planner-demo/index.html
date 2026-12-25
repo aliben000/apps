@@ -314,7 +314,7 @@ root.K = K;
   const num = (x) => (isFinite(+x) ? +x : 0), r2 = (x) => Math.round((x + Number.EPSILON) * 100) / 100, down2 = (x) => Math.floor(x * 100 + 1e-6) / 100;
   const t = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); }, iso = (ms) => new Date(ms).toISOString().slice(0, 10);
   const addDays = (s, n) => iso(t(s) + n * 864e5), gap = (a, b) => Math.round((t(b) - t(a)) / 864e5), sum = (a, f) => a.reduce((s, x) => s + num(f(x)), 0);
-  const PAY = [['week', 'Every week'], ['2week', 'Every 2 weeks'], ['s15', 'Twice a month: 15th and last day'], ['s1', 'Twice a month: 1st and 15th'], ['s5', 'Twice a month: 5th and 20th'], ['s7', 'Twice a month: 7th and 22nd'], ['month', 'Once a month, same day'], ['monthend', 'Once a month, last day'], ['once', 'One time only (bonus, refund)']];
+  const PAY = [['week', 'Every week'], ['2week', 'Every 2 weeks'], ['s15', 'Twice a month: 15th and last day'], ['s1', 'Twice a month: 1st and 15th'], ['s5', 'Twice a month: 5th and 20th'], ['s7', 'Twice a month: 7th and 22nd'], ['two', 'Twice a month: two dates you choose'], ['month', 'Once a month, same day'], ['monthend', 'Once a month, last day'], ['once', 'One time only (bonus, refund)']];
   const DAYS = { s15: [15, 31], s1: [1, 15], s5: [5, 20], s7: [7, 22], monthend: [31] };
   const FREQ = [['month', 'Every month'], ['week', 'Every week'], ['2week', 'Every 2 weeks'], ['quarter', 'Every 3 months'], ['half', 'Every 6 months'], ['year', 'Once a year'], ['once', 'One time']], STEP = { month: 1, quarter: 3, half: 6, year: 12 };
   const inMonth = (y, k, day) => iso(Date.UTC(y, k, Math.min(day, new Date(Date.UTC(y, k + 1, 0)).getUTCDate())));
@@ -326,7 +326,7 @@ root.K = K;
     const out = [], end = (d) => x.end && d >= x.end; if (!x.first) return out;
     if (x.freq === 'once') return x.first <= to ? [x.first] : out;
     if (x.freq === 'week' || x.freq === '2week') { for (let d = x.first; d <= to && !end(d); d = addDays(d, x.freq === 'week' ? 7 : 14)) out.push(d); return out; }
-    const [y, m, day] = x.first.split('-').map(Number), days = DAYS[x.freq] || [num(x.day) || day], all = [];
+    const [y, m, day] = x.first.split('-').map(Number), days = x.freq === 'two' ? [num(x.d1) || day, num(x.d2) || day].sort((a, b) => a - b) : DAYS[x.freq] || [num(x.day) || day], all = [];
     for (let i = -2; ; i++) { let stop = false; for (const q of days) { let d = inMonth(y, m - 1 + i, q); if (d > addDays(to, 3)) stop = true; if (x.weekend !== 'same') d = friday(d); all.push(d); } if (stop) break; }
     const s = x.from ? all.findIndex((d) => d >= x.first) : all.reduce((a, d, i) => (d <= x.first ? i : a), 0);
     return s < 0 ? out : all.slice(s).filter((d) => d <= to && !end(d));
@@ -346,7 +346,7 @@ root.K = K;
     main.forEach((x) => paydays(x, far).forEach((d) => { (map[d] = map[d] || []).push({ id: x.id, name: x.name, amount: num(x.amount), usual: num(x.amount) }); }));
     const dates = Object.keys(map).sort(); if (!dates.length) return [];
     const rows = {}; D.checks.forEach((c) => { rows[c.date] = c; });
-    const done = {}; D.done.forEach((x) => { done[x.bill + '|' + x.due + '|' + x.check] = x; });
+    const done = {}, paid = {}; D.done.forEach((x) => { done[x.bill + '|' + x.due + '|' + x.check] = x; if (!x.aside) paid[x.bill + '|' + x.due] = x; });
     const P = dates.map((date, i) => { const next = dates[i + 1] || null, c = rows[date] || {}, pay = map[date].map((x) => (c.pay && c.pay[x.id] != null && c.pay[x.id] !== '' ? Object.assign(x, { amount: num(c.pay[x.id]) }) : x)); return { i, date, next, last: next ? addDays(next, -1) : null, days: next ? gap(date, next) : 0, pay, extra: [], carry: num(c.carry), carried: c.carry != null, lines: [], spends: [] }; });
     const at = (d) => { let a = -1; for (let i = 0; i < P.length; i++) { if (P[i].date <= d) a = i; else break; } return a; };
     D.incomes.filter((x) => x.freq === 'once').forEach((x) => { const i = at(x.first); if (i >= 0) P[i].extra.push({ id: x.id, name: x.name, date: x.first, amount: num(x.amount), wait: x.first > today }); });
@@ -355,8 +355,9 @@ root.K = K;
     const lastDay = P[P.length - 1].date;
     D.bills.forEach((b) => dueDates(b, lastDay).forEach((due) => {
       const pl = plans[b.id + '|' + due] || {}, amount = pl.amount != null && pl.amount !== '' ? num(pl.amount) : num(b.amount), ok = pl.parts && pl.parts.length && pl.parts.every((p) => pos[p.check] != null) && Math.abs(sum(pl.parts, (p) => p.amount) - amount) < .005;
-      const parts = ok ? pl.parts.filter((p) => num(p.amount) > 0) : [{ check: P[Math.max(0, at(addDays(due, -num(s.early))))].date, amount }], end = parts.reduce((a, p) => (p.check > a ? p.check : a), '');
-      parts.forEach((p) => { const k = done[b.id + '|' + due + '|' + p.check]; P[pos[p.check]].lines.push({ bill: b, due, amount: num(p.amount), full: amount, parts: parts.length, aside: parts.length > 1 && p.check !== end, moved: !!ok, check: p.check, done: k || null, late: !k && due < today, afterDue: p.check > due }); });
+      /* a bill that is paid stays with the paycheck that paid it, also when a new income adds paydays */
+      const was = ok ? null : paid[b.id + '|' + due], auto = P[Math.max(0, at(addDays(due, -num(s.early))))].date, parts = ok ? pl.parts.filter((p) => num(p.amount) > 0) : [{ check: was && pos[was.check] != null ? was.check : auto, amount }], end = parts.reduce((a, p) => (p.check > a ? p.check : a), '');
+      parts.forEach((p) => { const k = was || done[b.id + '|' + due + '|' + p.check]; P[pos[p.check]].lines.push({ bill: b, due, amount: num(p.amount), full: amount, parts: parts.length, aside: parts.length > 1 && p.check !== end, moved: !!ok, check: was ? was.check : p.check, done: (k && (ok || !k.aside) && k) || null, late: !(k && (ok || !k.aside)) && due < today, afterDue: p.check > due }); });
     }));
     P.pop();
     P.forEach((p) => {
@@ -447,7 +448,7 @@ const nameOf = (l, f) => ((l.find((x) => x[0] === f) || [])[1] || '');
 
 /* setup asks for one income; it becomes the first row of the income list */
 function ingest(D) {
-  const s = D.settings; if (D.incomes.length || !(+s.pay > 0) || !s.payDate) return;
+  const s = D.settings; if (D.incomes.length || !(+s.pay > 0) || !s.payDate || !s.payFreq) return;
   put('incomes', income({ name: 'My pay', amount: +s.pay, freq: s.payFreq, first: s.payDate, weekend: 'fri' })); s.pay = ''; s.payDate = ''; K.save();
 }
 /* a payday in the future is moved back, so there is always a paycheck for today */
@@ -455,15 +456,17 @@ function income(o) { const x = Object.assign({}, o); x.day = +x.first.slice(8); 
 const checkRow = (date) => K.data.checks.find((c) => c.date === date) || put('checks', { date });
 
 /* ---------- forms ---------- */
+/* two paydays a month on dates the buyer picks; closer than 3 days they could fall on the same Friday */
+function twoErr(o) { if (o.freq !== 'two') return ''; const a = +o.d1, b = +o.d2, ok = (d) => Number.isInteger(d) && d >= 1 && d <= 31, g = Math.abs(a - b); return !ok(a) || !ok(b) ? 'Type both dates as a day from 1 to 31.' : g < 3 || g > 27 ? 'Pick two dates at least 3 days apart.' : ''; }
 function incomeForm(x) {
   const cur = E.current(plan(40)), once = x && x.freq === 'once', from = x && !once ? E.paydays(x, K.addDays(T(), 60)).find((d) => !cur || d >= cur.date) || x.first : null;
   const mk = (o) => (x && !once ? Object.assign({}, o, { from: true, day: o.first === from ? x.day || +x.first.slice(8) : +o.first.slice(8) }) : income(o));
   K.form({ title: x ? 'Change pay' : 'Add pay', value: x ? Object.assign({}, x, { first: from || x.first }) : { name: K.data.incomes.length ? '' : 'My pay', amount: K.S().pay || '', freq: '2week', first: '', weekend: 'fri' },
-    fields: [{ key: 'name', label: 'Name', required: true, ph: 'My job' }, { key: 'amount', label: 'Amount you take home', type: 'num', required: true }, { key: 'freq', label: 'How often?', type: 'select', options: once ? E.PAY.slice(-1) : E.PAY, full: true }, { key: 'first', label: x && !once ? 'Use this from payday' : 'Your last payday', type: 'date', required: true }, { key: 'weekend', label: 'If payday is on a weekend', type: 'select', options: [['fri', 'Paid on the Friday before'], ['same', 'Paid on that same day']] }],
-    live: (o) => { if (!o.first) return ''; const c = mk(o), d = c.freq === 'once' ? [c.first] : E.paydays(c, K.addDays(T(), 200)).filter((q) => q >= T() || c.from).slice(0, 4); return `<div class="pv"><span>${c.freq === 'once' ? 'Arrives' : 'Paydays'}</span><b>${d.map(day).join(' · ')}</b></div>`; },
+    fields: [{ key: 'name', label: 'Name', required: true, ph: 'My job' }, { key: 'amount', label: 'Amount you take home', type: 'num', required: true }, { key: 'freq', label: 'How often?', type: 'select', options: once ? E.PAY.slice(-1) : E.PAY, full: true }, { key: 'first', label: x && !once ? 'Use this from payday' : 'Your last payday', type: 'date', required: true }, { key: 'd1', label: 'First date, day 1 to 31', type: 'num', ph: '10' }, { key: 'd2', label: 'Second date, day 1 to 31', type: 'num', ph: '25' }, { key: 'weekend', label: 'If payday is on a weekend', type: 'select', options: [['fri', 'Paid on the Friday before'], ['same', 'Paid on that same day']] }],
+    live: (o) => { ['d1', 'd2'].forEach((k) => { const i = K.$(`#sf [name=${k}]`); if (i) i.closest('label').style.display = o.freq === 'two' ? '' : 'none'; }); if (!o.first || twoErr(o)) return ''; const c = mk(o), d = c.freq === 'once' ? [c.first] : E.paydays(c, K.addDays(T(), 200)).filter((q) => q >= T() || c.from).slice(0, 4); return `<div class="pv"><span>${c.freq === 'once' ? 'Arrives' : 'Paydays'}</span><b>${d.map(day).join(' · ')}</b></div>`; },
     note: x && !once ? 'Older paychecks stay as they were.' : '',
     save: (o) => {
-      if (!(o.amount > 0)) return 'Type the amount you take home.'; if (!x && o.freq !== 'once' && K.daysBetween(o.first, T()) > 370) return 'Pick a payday from the last 12 months.';
+      if (!(o.amount > 0)) return 'Type the amount you take home.'; if (twoErr(o)) return twoErr(o); if (o.freq !== 'two') { delete o.d1; delete o.d2; } if (!x && o.freq !== 'once' && K.daysBetween(o.first, T()) > 370) return 'Pick a payday from the last 12 months.';
       if (!x) { put('incomes', mk(o)); K.toast('Pay added'); return; } if (once) { Object.assign(x, o); return; }
       const c = mk(o); if (E.paydays(x, K.addDays(o.first, -1)).length) { x.end = o.first; put('incomes', Object.assign({}, c, { id: K.uid(), end: undefined })); } else Object.assign(x, c); K.toast('Saved');
     },
@@ -502,7 +505,7 @@ function fastBills() {
 function lineForm(id, due) {
   const D = K.data, P = plan(400), b = D.bills.find((x) => x.id === id), mine = []; P.forEach((p) => p.lines.forEach((l) => { if (l.bill === b && l.due === due) mine.push([p, l]); })); if (!mine.length) return;
   const full = mine[0][1].full, has = (p) => mine.find((x) => x[0] === p), before = P.filter((p) => p.date <= due && (!p.past || has(p))).slice(-4), after = P.find((p) => p.date > due), opts = P.filter((p) => has(p) || before.includes(p) || p === after), v = { amount: full }; opts.forEach((p, i) => { const h = has(p); v['c' + i] = h ? h[1].amount : ''; });
-  const store = (amount, parts) => { D.plans = D.plans.filter((x) => x.bill !== id || x.due !== due); const o = { bill: id, due }; if (amount !== b.amount) o.amount = amount; if (parts) o.parts = parts; if (parts || o.amount != null) put('plans', o); const keep = parts ? parts.map((x) => x.check) : null; if (keep) D.done = D.done.filter((x) => x.bill !== id || x.due !== due || keep.includes(x.check)); };
+  const store = (amount, parts) => { D.plans = D.plans.filter((x) => x.bill !== id || x.due !== due); const o = { bill: id, due }; if (amount !== b.amount) o.amount = amount; if (parts) o.parts = parts; if (parts || o.amount != null) put('plans', o); const keep = parts ? parts.map((x) => x.check) : null; if (keep) D.done = D.done.filter((x) => x.bill !== id || x.due !== due || keep.includes(x.check)); D.done.forEach((x) => { if (x.bill === id && x.due === due) { if (keep && keep.some((c) => c > x.check)) x.aside = true; else if (keep) delete x.aside; } }); };
   const read = (o) => { const parts = opts.map((p, i) => ({ check: p.date, amount: E.num(o['c' + i]) })).filter((x) => x.amount > 0); if (parts.length === 1 && mine.length === 1 && parts[0].amount === full && o.amount !== full) parts[0].amount = o.amount; return parts; };
   const two = opts.filter((p) => p.date <= due && !p.past).slice(-2);
   K.form({ title: `${b.name}, due ${day(due)}`, value: v, fields: [{ key: 'amount', label: 'Amount this time', type: 'num', required: true, full: true }].concat(opts.map((p, i) => ({ key: 'c' + i, label: `From ${day(p.date)}${p.date > due ? ' (after it is due)' : p.now ? ' (this paycheck)' : ''}`, type: 'num' }))),
@@ -521,8 +524,8 @@ function takeForm(x) {
   const cur = E.current(plan(40)), have = E.saving(K.data, []).have; K.form({ title: 'Use savings', value: { to: 'in' }, fields: [{ key: 'amount', label: 'How much?', type: 'num', required: true }, { key: 'to', label: 'Where does it go?', type: 'select', options: [['in', 'Add it to this paycheck'], ['', 'Outside this plan']] }], save: (o) => { if (!(o.amount > 0)) return 'Type the amount.'; if (o.amount > have) return `You have ${$m(have)} saved.`; const t = put('takes', { amount: +o.amount, date: T() }); if (o.to && cur) { const c = checkRow(cur.date); c.carry = E.r2(E.num(c.carry) + o.amount); t.check = cur.date; } } });
 }
 function tick(bill, due, check) {
-  const D = K.data, i = D.done.findIndex((x) => x.bill === bill && x.due === due && x.check === check), b = D.bills.find((x) => x.id === bill), what = b ? b.name : 'Savings';
-  act(() => { if (i >= 0) D.done.splice(i, 1); else put('done', Object.assign({ bill, due, check }, b ? {} : { amount: E.num(K.S().save) })); }, i >= 0 ? what + ' is open again' : what + ' is done');
+  const D = K.data, i = D.done.findIndex((x) => x.bill === bill && x.due === due && x.check === check), pl = D.plans.find((x) => x.bill === bill && x.due === due), aside = !!(pl && pl.parts && pl.parts.some((p) => p.check > check)), b = D.bills.find((x) => x.id === bill), what = b ? b.name : 'Savings';
+  act(() => { if (i >= 0) D.done.splice(i, 1); else put('done', Object.assign({ bill, due, check }, b ? (aside ? { aside } : {}) : { amount: E.num(K.S().save) })); }, i >= 0 ? what + ' is open again' : what + ' is done');
 }
 function quickMenu() {
   const R = { spend: () => { K.go('spend'); const i = K.$('#qa'); if (i) i.focus(); }, bill: () => billForm(), extra: extraForm, check: () => { const c = E.current(plan(40)); if (c) checkForm(c.date); else incomeForm(); }, even: evenOut };
@@ -542,7 +545,7 @@ const bar = (p) => { const all = Math.max(1, p.income + p.carry, p.bills + p.sav
 const legend = (p) => `<div class="leg"><span><i class="b1"></i>Bills ${$m(p.bills)}</span>${p.save ? `<span><i class="b2"></i>Savings ${$m(p.save)}</span>` : ''}${p.spent ? `<span><i class="b3"></i>Spent ${$m(p.spent)}</span>` : ''}<span><i></i>Left ${$m(p.left)}</span></div>`;
 const checkCard = (p) => `<div class="card pay${p.now ? ' now' : ''}"><div class="row top"><div><small class="muted">${p.now ? 'This paycheck' : p.past ? 'Past paycheck' : 'Payday ' + dayText(p.date)}</small><h2>${day(p.date)}</h2></div><span class="sp"></span><button class="btn sm" data-check="${p.date}" aria-label="Change paycheck of ${day(p.date)}">${$m(E.r2(p.income + p.carry))}</button></div>${bar(p)}${legend(p)}
   <div class="list">${p.lines.map((l) => lineRow(l)).join('') || '<div class="muted small" style="padding:10px 0">No bills for this paycheck.</div>'}${saveRow(p)}</div><div class="row foot2"><span class="muted">${p.past ? 'Was left' : 'Left to live on until ' + day(p.next)}</span><span class="sp"></span>${p.short >= 1 ? '<span class="tag due">tight</span>' : ''}<b class="lft${p.left < 0 ? ' neg' : ''}">${$m(p.left)}</b></div></div>`;
-const needPay = () => `<div class="hero orb"><span class="kick">Start here</span><h1 class="xl">When do you<br>get paid?</h1><p class="sub" style="margin:0 0 20px">Add your pay once. All paydays of the year fill in by themselves.</p>${btn('pay', 'Add my pay', 1)}</div>`;
+const needPay = () => `<div class="hero orb"><span class="kick">Start here</span><h1 class="xl">When do you<br>get paid?</h1><p class="sub" style="margin:0 0 20px">Add your pay once. The rest of your paydays fill in by themselves.</p>${btn('pay', 'Add my pay', 1)}</div>`;
 
 /* one small task, the most useful one first */
 function task(D, P, p) {
@@ -559,7 +562,9 @@ const line = (l, v, c) => `<span${c ? ' class="tot"' : ''}>${l}</span><b${c ? ' 
 function today(D) {
   const P = plan(), p = E.current(P); if (!p) return needPay(); const [a, b, c] = task(D, P, p), n = P[p.i + 1], open = P[p.i - 1] ? P[p.i - 1].lines.filter((l) => !l.done && !l.aside) : [];
   const sub = p.left < 0 ? `This paycheck is ${$m(-p.left)} over. The next one comes ${dayText(p.next)}.` : 'Your bills and savings are already taken out.';
-  return `<div class="hero orb"><span class="kick">Safe to spend until payday</span><div class="big">${whole(Math.max(0, p.left))}</div><p class="sub">${sub}</p><div class="chips"><div class="chip"><small>Next payday</small><b>${day(p.next)}</b></div><div class="chip"><small>Days to go</small><b>${p.daysLeft}</b></div><div class="chip"><small>A day</small><b>${whole(p.perDay)}</b></div></div></div>${K.backupNote()}
+  /* the number covers this paycheck only, so say it when a later one needs part of it */
+  const later = p.left > 0 ? E.even(D, T(), 8).moves.filter((m) => m.from === p.date) : [], hold = E.r2(later.reduce((s, m) => s + m.amount, 0));
+  return `<div class="hero orb"><span class="kick">Safe to spend until payday</span><div class="big">${whole(Math.max(0, p.left))}</div><p class="sub">${sub}</p>${hold >= 1 ? `<p class="sub" id="hold"><b>Try to keep ${$m(hold)} of it.</b> Payday ${day(later[0].to)} will be tight.</p>` : ''}<div class="chips"><div class="chip"><small>Next payday</small><b>${day(p.next)}</b></div><div class="chip"><small>Days to go</small><b>${p.daysLeft}</b></div><div class="chip"><small>A day</small><b>${whole(p.perDay)}</b></div></div></div>${K.backupNote()}
   <div class="card one"><div><h2>${a}</h2><p class="muted">${b}</p></div><div class="row">${c}</div></div>
   <div class="grid g2" style="margin-top:14px"><div>${checkCard(p)}${open.length ? `<div class="card" style="margin-top:14px"><h2>Still open from last paycheck</h2><div class="list">${open.map((l) => lineRow(l)).join('')}</div></div>` : ''}</div><div>${n ? checkCard(n) : ''}<details class="card how"><summary>How is my number made?</summary><div class="pv">${p.pay.map((x) => line(K.esc(x.name), $m(x.amount))).join('')}${p.extra.map((x) => line(K.esc(x.name) + (x.wait ? ', not here yet' : ''), x.wait ? '−' : $m(x.amount))).join('')}${p.carry ? line('Left over from before', $m(p.carry)) : ''}${line('Bills this paycheck pays', '−' + $m(p.bills))}${line('Savings', '−' + $m(p.save))}${line('Already spent', '−' + $m(p.spent))}${line('Safe to spend', $m(p.left), 1)}</div><p class="small muted">Ticking a bill does not change the number, because it is already taken out.</p></details></div></div>`;
 }
@@ -600,7 +605,7 @@ main .row>h1{background:var(--grad);-webkit-background-clip:text;background-clip
 @media (max-width:1100px){.yr{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:820px){body{font-size:16px}.hero .big{font-size:104px;letter-spacing:-5px}.hero .big.long{font-size:80px;letter-spacing:-3px}.hero h1.xl{font-size:54px;letter-spacing:-2.2px}main .row>h1{font-size:36px;letter-spacing:-1.2px}.orb,.hero:has(#wstart){padding:26px 0 18px!important}.orb::before,.hero:has(#wstart)::before{width:360px;height:360px;right:-214px;top:-84px}.row:has(>h1):has(.btn + .btn)>h1{flex:1 0 100%}.row:has(>h1):has(.btn + .btn)>.sp{display:none}.orb .sub{font-size:16.5px;max-width:300px}.kick{font-size:16.5px}.chip{flex:1 1 28%;padding:9px 11px}.chip b{font-size:16px;white-space:nowrap}.tabbar button{font-size:12.5px}.it .tag{display:none}.yr{gap:10px}.yr .card{padding:13px}.yl{font-size:13.5px}.dots{gap:4px}.dots span{min-width:30px;height:30px;font-size:13px}.fast{gap:7px}.one .row,.one .btn{width:100%}}</style>`);
 
-const PAYS = E.PAY.slice(0, -1);
+const PAYS = E.PAY.filter((x) => x[0] !== 'once' && x[0] !== 'two').concat([['', 'Other dates: choose them on the next screen']]);
 K.app({
   lists: ['incomes', 'bills', 'plans', 'checks', 'done', 'spends', 'takes'], demoName: 'Casey, paid every 2 weeks', nameLabel: 'Your first name (optional)',
   settings: [{ key: 'pay', label: 'Your usual paycheck (take-home)', value: '', setup: true }, { key: 'payFreq', label: 'How often are you paid?', type: 'select', options: PAYS, value: '2week', setup: true }, { key: 'payDate', label: 'Your last payday', type: 'date', value: '', setup: true },
