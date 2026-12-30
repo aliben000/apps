@@ -207,7 +207,7 @@ function renderNav() {
   const btn = (v, on, c) => `<button class="${c} ${on ? 'on' : ''}" data-v="${v.id}">${svg(v.icon)}${esc(v.label)}</button>`;
   $('#side').innerHTML = `<div class="logo"><div class="mk">${esc(P.mark || P.short[0])}</div><div><b>${esc(P.short)}</b><small>${esc(P.edition || '')}</small></div></div>` + V().map((v) => btn(v, view === v.id, 'nv')).join('') + `<div class="foot">${S().name ? esc(S().name) + '<br>' : ''}${D.savedAt ? 'Saved on this device' : 'Your data stays on this device'}</div>`;
   const T = tabs(); $('#tabbar').innerHTML = T.map((v) => btn(v, view === v.id || (v.id === 'more' && !T.some((x) => x.id === view)), '')).join('');
-  $('#demobar').innerHTML = D.demo ? `<div class="demo-bar"><span>Free demo with made-up data. Changes are not kept.</span> <a id="getfull" href="https://autopilothq.etsy.com/" target="_blank" rel="noopener">Get the full app on Etsy</a><button id="startown">Start my own</button></div>` : '';
+  $('#demobar').innerHTML = D.demo ? `<div class="demo-bar"><span>Free demo with made-up data. Changes are not kept.</span> <a id="getfull" href="https://autopilothq.etsy.com/listing/4652135574/" target="_blank" rel="noopener">Get the full app on Etsy</a><button id="startown">Start my own</button></div>` : '';
   const so = $('#startown'); if (so) so.onclick = startFresh;
   $('#fab').style.display = A.add && (hasData() || D.started) ? '' : 'none';
 }
