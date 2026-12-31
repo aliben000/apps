@@ -1,11 +1,11 @@
 {
- "name": "ADHD Budget App for Irregular Income 2027",
+ "name": "ADHD Budget Planner App 2027",
  "short_name": "Calm Budget",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
- "background_color": "#070401",
- "theme_color": "#070401",
+ "background_color": "#0A100C",
+ "theme_color": "#0A100C",
  "icons": [
   {
    "src": "icon-192.png",
